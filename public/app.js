@@ -28,10 +28,19 @@ function renderAccount() {
  if(currentUser.isAdmin) loadPending();
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function renderMedia(p) {
+ const mime=p.mime_type||"image/jpeg", url=escapeHtml(p.url);
+ let preview="";
+ if(mime.startsWith("image/")) preview='<img src="'+url+'" alt="'+escapeHtml(p.title)+'" loading="lazy">';
+ else if(mime.startsWith("video/")) preview='<video src="'+url+'" controls playsinline preload="metadata"></video>';
+ else if(mime.startsWith("audio/")) preview='<div class="file-preview">♫ AUDIO</div><audio src="'+url+'" controls preload="none"></audio>';
+ else preview='<div class="file-preview">'+(mime==="application/pdf"?"PDF":"DOCUMENTO / ZIP")+'</div>';
+ return '<article class="photo-card">'+preview+'<div class="photo-info"><strong>'+escapeHtml(p.title)+'</strong><small>'+escapeHtml(p.category)+' · por '+escapeHtml(p.creator)+'</small><a class="text-button" href="'+escapeHtml(p.downloadUrl)+'">Descargar '+escapeHtml(p.original_name||"archivo")+'</a></div></article>';
+}
 function renderPhotos(photos) {
  const grid=$("#galleryGrid");
- if(!photos.length){grid.innerHTML='<p class="muted">Todavía no hay fotografías aprobadas.</p>';return;}
- grid.innerHTML=photos.map(p=>`<article class="photo-card"><img src="${p.url}" alt="${escapeHtml(p.title)}" loading="lazy"><div class="photo-info"><strong>${escapeHtml(p.title)}</strong><small>${escapeHtml(p.category)} · por ${escapeHtml(p.creator)}</small></div></article>`).join("");
+ if(!photos.length){grid.innerHTML='<p class="muted">Todavía no hay archivos aprobados.</p>';return;}
+ grid.innerHTML=photos.map(renderMedia).join("");
 }
 async function loadPhotos(){try{allPhotos=await api("/api/photos");renderPhotos(allPhotos);}catch(e){$("#galleryGrid").textContent=e.message;}}
 $("#search").addEventListener("input",e=>{const q=e.target.value.toLowerCase();renderPhotos(allPhotos.filter(p=>(p.title+" "+p.category+" "+p.creator).toLowerCase().includes(q)));});
@@ -52,7 +61,7 @@ async function loadPending(){
  try{
   const items=await api("/api/admin/pending"); if(!items.length)return;
   const section=document.createElement("section");section.className="section";section.innerHTML='<div class="eyebrow">ADMINISTRACIÓN</div><h2>Publicaciones pendientes</h2><div class="gallery-grid" id="pendingGrid"></div>';document.querySelector("main").prepend(section);
-  section.querySelector("#pendingGrid").innerHTML=items.map(p=>`<article class="photo-card"><img src="${p.url}" alt=""><div class="photo-info"><strong>${escapeHtml(p.title)}</strong><small>${escapeHtml(p.email)}</small><p><button class="primary" data-id="${p.id}" data-action="approve">Aprobar</button> <button class="outline" data-id="${p.id}" data-action="reject">Rechazar</button></p></div></article>`).join("");
+  section.querySelector("#pendingGrid").innerHTML=items.map(p=>{const m=p.mime_type||"image/jpeg";const preview=m.startsWith("image/")?'<img src="'+p.url+'" alt="">':m.startsWith("video/")?'<video src="'+p.url+'" controls playsinline></video>':m.startsWith("audio/")?'<audio src="'+p.url+'" controls></audio>':'<div class="file-preview">'+escapeHtml(p.original_name||"ARCHIVO")+'</div>';return '<article class="photo-card">'+preview+'<div class="photo-info"><strong>'+escapeHtml(p.title)+'</strong><small>'+escapeHtml(p.email)+'</small><p><a class="text-button" href="'+p.downloadUrl+'">Descargar</a></p><p><button class="primary" data-id="'+p.id+'" data-action="approve">Aprobar</button> <button class="outline" data-id="'+p.id+'" data-action="reject">Rechazar</button></p></div></article>';}).join("");
   section.onclick=async e=>{const b=e.target.closest("button[data-id]");if(!b)return;await api(`/api/admin/photos/${b.dataset.id}/${b.dataset.action}`,{method:"POST"});section.remove();loadPhotos();};
  }catch{}
 }
