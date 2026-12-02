@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Galería privada para adultos.">
+  <title>AfterDark — Galería +18</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="ageGate" class="gate">
+    <div class="gate-card">
+      <div class="logo">AFTER<span>DARK</span></div>
+      <div class="age-mark">18+</div>
+      <h1>Contenido exclusivo para adultos</h1>
+      <p>Este sitio está destinado únicamente a personas mayores de 18 años.</p>
+      <button id="enterBtn" class="primary">Tengo 18 años o más</button>
+      <button id="leaveBtn" class="quiet">Salir del sitio</button>
+      <small>La confirmación es una barrera informativa, no una verificación legal de edad.</small>
+    </div>
+  </div>
+  <header class="topbar">
+    <a class="logo" href="#">AFTER<span>DARK</span></a>
+    <nav><a href="#gallery">Explorar</a><a href="#upload">Publicar</a></nav>
+    <div class="account" id="accountArea"><button class="outline" id="loginOpen">Iniciar sesión</button><button class="primary" id="registerOpen">Crear cuenta</button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">COMUNIDAD PRIVADA · +18</div>
+      <h1>Una galería para<br><span>mirar con libertad.</span></h1>
+      <p>Descubre fotografía compartida por creadores adultos con consentimiento y moderación.</p>
+      <a class="primary link-button" href="#gallery">Explorar galería</a>
+    </section>
+    <section class="section" id="gallery">
+      <div class="section-head"><div><div class="eyebrow">DESCUBRIR</div><h2>Galería reciente</h2></div>
+        <input id="search" class="search" placeholder="Buscar fotografías..." aria-label="Buscar fotografías">
+      </div>
+      <div id="galleryGrid" class="gallery-grid"><p class="muted">Cargando galería…</p></div>
+      <p class="muted note">Solo se muestran publicaciones aprobadas por moderación.</p>
+    </section>
+    <section class="section upload-section" id="upload">
+      <div class="section-head"><div><div class="eyebrow">COMPARTE</div><h2>Publica una fotografía</h2></div></div>
+      <div class="upload-card">
+        <p>Inicia sesión para enviar una fotografía. Todas las publicaciones quedan pendientes de revisión.</p>
+        <form id="uploadForm">
+          <label>Título<input name="title" maxlength="80" required placeholder="Título de la fotografía"></label>
+          <label>Categoría<select name="category"><option>Retrato</option><option>Moda</option><option>Arte</option><option>Fitness</option><option>General</option></select></label>
+          <label>Archivo JPG, PNG o WEBP (máximo 8 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label>
+          <label class="check"><input type="checkbox" name="consent" required> Confirmo que soy titular de la imagen o tengo autorización expresa de todas las personas identificables que aparecen en ella.</label>
+          <button class="primary" type="submit">Enviar para revisión</button>
+          <p id="uploadMessage" class="message"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+  <footer><span class="logo">AFTER<span>DARK</span></span><p>Solo adultos · Privacidad · Consentimiento · Moderación</p><small>Demo educativa. Antes de publicar, implementa verificación de edad robusta, políticas legales y controles de privacidad.</small></footer>
+  <dialog id="authDialog">
+    <button class="close" id="closeDialog" aria-label="Cerrar">×</button>
+    <div class="logo">AFTER<span>DARK</span></div>
+    <h2 id="authTitle">Iniciar sesión</h2>
+    <form id="authForm">
+      <div id="nameField" class="hidden"><label>Nombre público<input name="displayName" maxlength="40"></label></div>
+      <label>Correo electrónico<input name="email" type="email" autocomplete="email" required></label>
+      <label>Contraseña<input name="password" type="password" minlength="10" autocomplete="current-password" required></label>
+      <label id="adultField" class="check hidden"><input type="checkbox" name="confirmAdult"> Confirmo que tengo 18 años o más.</label>
+      <button class="primary" type="submit">Continuar</button>
+      <p id="authMessage" class="message"></p>
+    </form>
+    <button id="switchAuth" class="text-button">¿No tienes cuenta? Regístrate</button>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
