@@ -85,8 +85,8 @@ function safeUser(user) {
 app.get("/api/me", (req, res) => res.json({ user: req.session.user || null }));
 app.post("/api/register", async (req, res) => {
  const { email, password, displayName, confirmAdult } = req.body || {};
- if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !password || password.length < 10 || !displayName || !confirmAdult)
-   return res.status(400).json({ error: "Completa los datos, confirma que tienes 18 años o más y usa una contraseña de al menos 10 caracteres." });
+ if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof password !== "string" || password.length === 0 || !displayName || !confirmAdult)
+   return res.status(400).json({ error: "Completa los datos, ingresa una contraseña y confirma que tienes 18 años o más." });
  try {
    const hash = await bcrypt.hash(password, 12);
    const info = db.prepare("INSERT INTO users (email,password_hash,display_name,is_adult) VALUES (?,?,?,1)")
@@ -101,7 +101,7 @@ app.post("/api/register", async (req, res) => {
 app.post("/api/login", async (req, res) => {
  const { email, password } = req.body || {};
  const user = db.prepare("SELECT * FROM users WHERE email=?").get(String(email || "").toLowerCase().trim());
- if (!user || !(await bcrypt.compare(password || "", user.password_hash)))
+ if (!user || !(await bcrypt.compare(typeof password === "string" ? password : "", user.password_hash)))
    return res.status(401).json({ error: "Correo o contraseña incorrectos." });
  if (!user.is_adult) return res.status(403).json({ error: "La cuenta no cumple el requisito de edad." });
  req.session.user = safeUser(user);
