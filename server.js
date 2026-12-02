@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS photos (
  FOREIGN KEY(user_id) REFERENCES users(id)
 );
 `);
+const photoCols = db.prepare("PRAGMA table_info(photos)").all().map(c => c.name);
+if (!photoCols.includes("mime_type")) db.exec("ALTER TABLE photos ADD COLUMN mime_type TEXT NOT NULL DEFAULT 'image/jpeg'");
+if (!photoCols.includes("original_name")) db.exec("ALTER TABLE photos ADD COLUMN original_name TEXT NOT NULL DEFAULT 'archivo'");
+if (!photoCols.includes("file_type")) db.exec("ALTER TABLE photos ADD COLUMN file_type TEXT NOT NULL DEFAULT 'image'");
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "30kb" }));
@@ -51,7 +55,6 @@ app.use(session({
  cookie: { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", maxAge: 8 * 60 * 60 * 1000 }
 }));
 app.use(express.static(path.join(ROOT, "public")));
-app.use("/uploads", express.static(uploadDir));
 
 const storage = multer.diskStorage({
  destination: (_req, _file, cb) => cb(null, uploadDir),
@@ -60,12 +63,24 @@ const storage = multer.diskStorage({
    cb(null, crypto.randomUUID() + ext);
  }
 });
+const ALLOWED_FILES = {
+ ".jpg": ["image/jpeg","image"], ".jpeg": ["image/jpeg","image"], ".png": ["image/png","image"],
+ ".webp": ["image/webp","image"], ".gif": ["image/gif","image"],
+ ".mp4": ["video/mp4","video"], ".webm": ["video/webm","video"], ".mov": ["video/quicktime","video"],
+ ".mp3": ["audio/mpeg","audio"], ".wav": ["audio/wav","audio"], ".ogg": ["audio/ogg","audio"],
+ ".pdf": ["application/pdf","document"], ".doc": ["application/msword","document"],
+ ".docx": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document","document"],
+ ".txt": ["text/plain","document"], ".zip": ["application/zip","archive"]
+};
 const uploader = multer({
  storage,
- limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+ limits: { fileSize: 25 * 1024 * 1024, files: 1 },
  fileFilter: (_req, file, cb) => {
-   const ok = ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype);
-   cb(ok ? null : new Error("Solo se permiten imágenes JPG, PNG o WEBP."), ok);
+   const ext = path.extname(file.originalname).toLowerCase();
+   const rule = ALLOWED_FILES[ext];
+   const aliases = { ".wav": ["audio/x-wav"], ".zip": ["application/x-zip-compressed"] };
+   const ok = !!rule && (file.mimetype === rule[0] || (aliases[ext] || []).includes(file.mimetype));
+   cb(ok ? null : new Error("Formato no permitido. Usa JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, MP3, WAV, OGG, PDF, DOC, DOCX, TXT o ZIP."), ok);
  }
 });
 
@@ -110,28 +125,44 @@ app.post("/api/login", async (req, res) => {
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 
 app.get("/api/photos", (req, res) => {
- const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.filename, photos.created_at,
+ const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.mime_type, photos.original_name, photos.file_type, photos.created_at,
  users.display_name AS creator
  FROM photos JOIN users ON users.id=photos.user_id
  WHERE photos.status='approved' ORDER BY photos.created_at DESC`).all();
- res.json(rows.map(p => ({ ...p, url: "/uploads/" + encodeURIComponent(p.filename) })));
+ res.json(rows.map(p => ({ ...p, url: "/api/files/" + p.id + "/view", downloadUrl: "/api/files/" + p.id + "/download" })));
 });
 app.post("/api/photos", auth, uploader.single("photo"), (req, res) => {
- if (!req.file) return res.status(400).json({ error: "Selecciona una fotografía." });
+ if (!req.file) return res.status(400).json({ error: "Selecciona un archivo." });
  const title = String(req.body.title || "").trim().slice(0,80);
  const category = String(req.body.category || "General").trim().slice(0,30);
- if (!title) {
-   fs.unlinkSync(req.file.path);
-   return res.status(400).json({ error: "Escribe un título." });
- }
- db.prepare("INSERT INTO photos (user_id,title,category,filename,status) VALUES (?,?,?,?, 'pending')")
-   .run(req.session.user.id, title, category, req.file.filename);
- res.json({ message: "Fotografía recibida. Quedó pendiente de revisión antes de publicarse." });
+ if (!title) { fs.unlinkSync(req.file.path); return res.status(400).json({ error: "Escribe un título." }); }
+ const ext = path.extname(req.file.originalname).toLowerCase();
+ const rule = ALLOWED_FILES[ext];
+ const originalName = path.basename(req.file.originalname).replace(/[\\r\\n"]/g, "_").slice(0,180);
+ db.prepare("INSERT INTO photos (user_id,title,category,filename,status,mime_type,original_name,file_type) VALUES (?,?,?,?, 'pending',?,?,?)")
+   .run(req.session.user.id, title, category, req.file.filename, rule[0], originalName, rule[1]);
+ res.json({ message: "Archivo recibido. Quedó pendiente de revisión antes de publicarse." });
 });
+function serveFile(req, res, next, pending) {
+ const statusClause = pending ? " AND status='pending'" : " AND status='approved'";
+ const item = db.prepare("SELECT * FROM photos WHERE id=?" + statusClause).get(req.params.id);
+ if (!item) return res.status(404).json({ error: "Archivo no encontrado." });
+ const diskPath = path.join(uploadDir, path.basename(item.filename));
+ if (!fs.existsSync(diskPath)) return res.status(404).json({ error: "El archivo no está disponible." });
+ res.setHeader("X-Content-Type-Options", "nosniff");
+ res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+ res.setHeader("Cache-Control", "private, no-store");
+ if (req.params.mode === "download") return res.download(diskPath, item.original_name || "archivo", err => { if (err && !res.headersSent) next(err); });
+ const previewTypes = ["image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","video/quicktime","audio/mpeg","audio/wav","audio/ogg"];
+ if (!previewTypes.includes(item.mime_type)) return res.status(415).json({ error: "Este formato se ofrece como descarga." });
+ res.type(item.mime_type).sendFile(diskPath);
+}
+app.get("/api/files/:id/:mode(view|download)", (req,res,next) => serveFile(req,res,next,false));
+app.get("/api/admin/files/:id/:mode(view|download)", admin, (req,res,next) => serveFile(req,res,next,true));
 app.get("/api/admin/pending", admin, (req, res) => {
- const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.filename, users.email
+ const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.mime_type, photos.original_name, photos.file_type, users.email
  FROM photos JOIN users ON users.id=photos.user_id WHERE photos.status='pending' ORDER BY photos.created_at`).all();
- res.json(rows.map(p => ({ ...p, url: "/uploads/" + encodeURIComponent(p.filename) })));
+ res.json(rows.map(p => ({ ...p, url: "/api/admin/files/" + p.id + "/view", downloadUrl: "/api/admin/files/" + p.id + "/download" })));
 });
 app.post("/api/admin/photos/:id/:decision", admin, (req, res) => {
  const decision = req.params.decision;
@@ -148,7 +179,7 @@ app.post("/api/admin/photos/:id/:decision", admin, (req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
- if (err instanceof multer.MulterError) return res.status(400).json({ error: "Archivo demasiado grande o inválido (máximo 8 MB)." });
+ if (err instanceof multer.MulterError) return res.status(400).json({ error: "Archivo demasiado grande o inválido (máximo 25 MB)." });
  res.status(400).json({ error: err.message || "Ocurrió un error." });
 });
 
