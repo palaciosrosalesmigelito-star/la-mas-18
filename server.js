@@ -13,8 +13,8 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").toLowerCase();
 const ROOT = __dirname;
-const uploadDir = path.join(ROOT, "uploads");
-const dataDir = path.join(ROOT, "data");
+const dataDir = process.env.DATA_DIR || path.join(ROOT, "data");
+const uploadDir = path.join(dataDir, "uploads");
 fs.mkdirSync(uploadDir, { recursive: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
