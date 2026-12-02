@@ -11,7 +11,7 @@ const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").toLowerCase();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
 const ROOT = __dirname;
 const dataDir = process.env.DATA_DIR || path.join(ROOT, "data");
 const uploadDir = path.join(dataDir, "uploads");
@@ -20,6 +20,7 @@ fs.mkdirSync(dataDir, { recursive: true });
 
 const db = new Database(path.join(dataDir, "gallery.db"));
 db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,6 +46,7 @@ if (!photoCols.includes("mime_type")) db.exec("ALTER TABLE photos ADD COLUMN mim
 if (!photoCols.includes("original_name")) db.exec("ALTER TABLE photos ADD COLUMN original_name TEXT NOT NULL DEFAULT 'archivo'");
 if (!photoCols.includes("file_type")) db.exec("ALTER TABLE photos ADD COLUMN file_type TEXT NOT NULL DEFAULT 'image'");
 
+app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "30kb" }));
 app.use(express.urlencoded({ extended: false }));
@@ -52,16 +54,13 @@ app.use(session({
  secret: process.env.SESSION_SECRET || "CAMBIA-ESTA-CLAVE-ANTES-DE-PUBLICAR",
  resave: false,
  saveUninitialized: false,
- cookie: { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", maxAge: 8 * 60 * 60 * 1000 }
+ cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 8 * 60 * 60 * 1000 }
 }));
-app.use(express.static(path.join(ROOT, "public")));
+app.use(express.static(path.join(ROOT, "public"), { etag: true, maxAge: 0 }));
 
 const storage = multer.diskStorage({
  destination: (_req, _file, cb) => cb(null, uploadDir),
- filename: (_req, file, cb) => {
-   const ext = path.extname(file.originalname).toLowerCase();
-   cb(null, crypto.randomUUID() + ext);
- }
+ filename: (_req, file, cb) => cb(null, crypto.randomUUID() + path.extname(file.originalname).toLowerCase())
 });
 const ALLOWED_FILES = {
  ".jpg": ["image/jpeg","image"], ".jpeg": ["image/jpeg","image"], ".png": ["image/png","image"],
@@ -80,7 +79,7 @@ const uploader = multer({
    const rule = ALLOWED_FILES[ext];
    const aliases = { ".wav": ["audio/x-wav"], ".zip": ["application/x-zip-compressed"] };
    const ok = !!rule && (file.mimetype === rule[0] || (aliases[ext] || []).includes(file.mimetype));
-   cb(ok ? null : new Error("Formato no permitido. Usa JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, MP3, WAV, OGG, PDF, DOC, DOCX, TXT o ZIP."), ok);
+   cb(ok ? null : new Error("Formato no permitido. Revisa los tipos de archivo admitidos."), ok);
  }
 });
 
@@ -96,35 +95,46 @@ function admin(req, res, next) {
 function safeUser(user) {
  return { id: user.id, email: user.email, displayName: user.display_name, isAdmin: !!ADMIN_EMAIL && user.email === ADMIN_EMAIL };
 }
+const emailIsValid = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
+app.get("/api/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/me", (req, res) => res.json({ user: req.session.user || null }));
 app.post("/api/register", async (req, res) => {
- const { email, password, displayName, confirmAdult } = req.body || {};
- if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof password !== "string" || password.length === 0 || !displayName || !confirmAdult)
-   return res.status(400).json({ error: "Completa los datos, ingresa una contraseña y confirma que tienes 18 años o más." });
+ const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+ const password = typeof req.body?.password === "string" ? req.body.password : "";
+ const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+ const confirmAdult = req.body?.confirmAdult === true || req.body?.confirmAdult === "true" || req.body?.confirmAdult === "on";
+ if (!email || !emailIsValid(email) || !password.trim() || !displayName || !confirmAdult) {
+   return res.status(400).json({ error: "Completa el nombre y correo, ingresa una contraseña y confirma que tienes 18 años o más." });
+ }
  try {
    const hash = await bcrypt.hash(password, 12);
    const info = db.prepare("INSERT INTO users (email,password_hash,display_name,is_adult) VALUES (?,?,?,1)")
-     .run(email.toLowerCase().trim(), hash, displayName.trim().slice(0,40));
+     .run(email, hash, displayName.slice(0,40));
    const user = db.prepare("SELECT * FROM users WHERE id=?").get(info.lastInsertRowid);
    req.session.user = safeUser(user);
-   res.json({ user: req.session.user });
- } catch {
-   res.status(409).json({ error: "Ese correo ya está registrado o no se pudo crear la cuenta." });
+   req.session.save(err => {
+     if (err) return res.status(500).json({ error: "La cuenta se creó, pero no se pudo iniciar la sesión. Intenta ingresar." });
+     res.status(201).json({ user: req.session.user });
+   });
+ } catch (err) {
+   if (String(err.message).includes("UNIQUE")) return res.status(409).json({ error: "Ese correo ya está registrado." });
+   res.status(500).json({ error: "No se pudo crear la cuenta. Inténtalo nuevamente." });
  }
 });
 app.post("/api/login", async (req, res) => {
- const { email, password } = req.body || {};
- const user = db.prepare("SELECT * FROM users WHERE email=?").get(String(email || "").toLowerCase().trim());
- if (!user || !(await bcrypt.compare(typeof password === "string" ? password : "", user.password_hash)))
+ const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+ const password = typeof req.body?.password === "string" ? req.body.password : "";
+ const user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
+ if (!user || !(await bcrypt.compare(password, user.password_hash)))
    return res.status(401).json({ error: "Correo o contraseña incorrectos." });
  if (!user.is_adult) return res.status(403).json({ error: "La cuenta no cumple el requisito de edad." });
  req.session.user = safeUser(user);
- res.json({ user: req.session.user });
+ req.session.save(err => err ? res.status(500).json({ error: "No se pudo iniciar la sesión." }) : res.json({ user: req.session.user }));
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 
-app.get("/api/photos", (req, res) => {
+app.get("/api/photos", (_req, res) => {
  const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.mime_type, photos.original_name, photos.file_type, photos.created_at,
  users.display_name AS creator
  FROM photos JOIN users ON users.id=photos.user_id
@@ -138,10 +148,10 @@ app.post("/api/photos", auth, uploader.single("photo"), (req, res) => {
  if (!title) { fs.unlinkSync(req.file.path); return res.status(400).json({ error: "Escribe un título." }); }
  const ext = path.extname(req.file.originalname).toLowerCase();
  const rule = ALLOWED_FILES[ext];
- const originalName = path.basename(req.file.originalname).replace(/[\\r\\n"]/g, "_").slice(0,180);
+ const originalName = path.basename(req.file.originalname).replace(/[\r\n"]/g, "_").slice(0,180);
  db.prepare("INSERT INTO photos (user_id,title,category,filename,status,mime_type,original_name,file_type) VALUES (?,?,?,?, 'pending',?,?,?)")
    .run(req.session.user.id, title, category, req.file.filename, rule[0], originalName, rule[1]);
- res.json({ message: "Archivo recibido. Quedó pendiente de revisión antes de publicarse." });
+ res.status(201).json({ message: "Archivo recibido. Quedó pendiente de revisión antes de publicarse." });
 });
 function serveFile(req, res, next, pending) {
  const statusClause = pending ? " AND status='pending'" : " AND status='approved'";
@@ -157,8 +167,10 @@ function serveFile(req, res, next, pending) {
  if (!previewTypes.includes(item.mime_type)) return res.status(415).json({ error: "Este formato se ofrece como descarga." });
  res.type(item.mime_type).sendFile(diskPath);
 }
-app.get("/api/files/:id/:mode(view|download)", (req,res,next) => serveFile(req,res,next,false));
-app.get("/api/admin/files/:id/:mode(view|download)", admin, (req,res,next) => serveFile(req,res,next,true));
+app.get("/api/files/:id/view", (req,res,next) => serveFile(req,res,next,false));
+app.get("/api/files/:id/download", (req,res,next) => serveFile(req,res,next,false));
+app.get("/api/admin/files/:id/view", admin, (req,res,next) => serveFile(req,res,next,true));
+app.get("/api/admin/files/:id/download", admin, (req,res,next) => serveFile(req,res,next,true));
 app.get("/api/admin/pending", admin, (req, res) => {
  const rows = db.prepare(`SELECT photos.id, photos.title, photos.category, photos.mime_type, photos.original_name, photos.file_type, users.email
  FROM photos JOIN users ON users.id=photos.user_id WHERE photos.status='pending' ORDER BY photos.created_at`).all();
@@ -168,7 +180,7 @@ app.post("/api/admin/photos/:id/:decision", admin, (req, res) => {
  const decision = req.params.decision;
  if (!["approve", "reject"].includes(decision)) return res.status(400).json({ error: "Acción no válida." });
  const photo = db.prepare("SELECT * FROM photos WHERE id=? AND status='pending'").get(req.params.id);
- if (!photo) return res.status(404).json({ error: "Fotografía no encontrada." });
+ if (!photo) return res.status(404).json({ error: "Archivo no encontrado." });
  if (decision === "approve") db.prepare("UPDATE photos SET status='approved' WHERE id=?").run(photo.id);
  else {
    db.prepare("DELETE FROM photos WHERE id=?").run(photo.id);
@@ -177,10 +189,8 @@ app.post("/api/admin/photos/:id/:decision", admin, (req, res) => {
  }
  res.json({ ok: true });
 });
-
 app.use((err, _req, res, _next) => {
  if (err instanceof multer.MulterError) return res.status(400).json({ error: "Archivo demasiado grande o inválido (máximo 25 MB)." });
  res.status(400).json({ error: err.message || "Ocurrió un error." });
 });
-
-app.listen(PORT, () => console.log(`Galería disponible en http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`Galería disponible en el puerto ${PORT}`));
