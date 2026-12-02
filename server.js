@@ -104,7 +104,7 @@ app.post("/api/register", async (req, res) => {
  const password = typeof req.body?.password === "string" ? req.body.password : "";
  const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
  const confirmAdult = req.body?.confirmAdult === true || req.body?.confirmAdult === "true" || req.body?.confirmAdult === "on";
- if (!email || !emailIsValid(email) || !password.trim() || !displayName || !confirmAdult) {
+ if (!email || !emailIsValid(email) || password.length === 0 || !displayName || !confirmAdult) {
    return res.status(400).json({ error: "Completa el nombre y correo, ingresa una contraseña y confirma que tienes 18 años o más." });
  }
  try {
