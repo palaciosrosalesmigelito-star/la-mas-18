@@ -1,8 +1,9 @@
 {
   "name": "galeria-adultos-18",
-  "version": "1.0.0",
-  "description": "Starter de galería privada para adultos con moderación",
+  "version": "1.1.0",
+  "description": "Galería privada para adultos con moderación previa",
   "main": "server.js",
+  "engines": { "node": ">=20" },
   "scripts": { "start": "node server.js", "dev": "node --watch server.js" },
   "dependencies": {
     "bcryptjs": "^2.4.3",
