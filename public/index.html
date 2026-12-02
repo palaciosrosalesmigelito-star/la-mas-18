@@ -39,15 +39,15 @@
       <p class="muted note">Solo se muestran publicaciones aprobadas por moderación.</p>
     </section>
     <section class="section upload-section" id="upload">
-      <div class="section-head"><div><div class="eyebrow">COMPARTE</div><h2>Publica una fotografía</h2></div></div>
+      <div class="section-head"><div><div class="eyebrow">COMPARTE</div><h2>Publica un archivo</h2></div></div>
       <div class="upload-card">
-        <p>Inicia sesión para enviar una fotografía. Todas las publicaciones quedan pendientes de revisión.</p>
+        <p>Inicia sesión para compartir imágenes, GIF animados, videos, audios y documentos. Todo queda pendiente de revisión.</p>
         <form id="uploadForm">
           <label>Título<input name="title" maxlength="80" required placeholder="Título de la fotografía"></label>
           <label>Categoría<select name="category"><option>Retrato</option><option>Moda</option><option>Arte</option><option>Fitness</option><option>General</option></select></label>
-          <label>Archivo JPG, PNG o WEBP (máximo 8 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label>
+          <label>Selecciona tu archivo (máximo 25 MB)<input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.mp3,.wav,.ogg,.pdf,.doc,.docx,.txt,.zip" required><small class="muted">Permitidos: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, MP3, WAV, OGG, PDF, DOC, DOCX, TXT y ZIP. No se aceptan ejecutables ni scripts.</small></label>
           <label class="check"><input type="checkbox" name="consent" required> Confirmo que soy titular de la imagen o tengo autorización expresa de todas las personas identificables que aparecen en ella.</label>
-          <button class="primary" type="submit">Enviar para revisión</button>
+          <button class="primary" type="submit">Enviar archivo para revisión</button>
           <p id="uploadMessage" class="message"></p>
         </form>
       </div>
